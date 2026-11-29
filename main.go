@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -36,7 +37,7 @@ var (
 	daemon     = flag.Duration("daemon", 0, "Run as a daemon, performing backups intervals")
 	backend    = flag.String("backend", "local", "Backup backend: local or restic")
 	resticBin  = flag.String("restic-bin", "restic", "Path to the restic binary")
-	resticHost = flag.String("restic-host", "", "Host identity used for restic snapshots (defaults to the machine hostname)")
+	resticHost = flag.String("restic-host", "", "Host identity used for restic snapshots (defaults to the Docker daemon's hostname)")
 	resticMode = flag.String("restic-mode", "tar", "Restic snapshot layout: tar (streamed archive per volume) or files (individual files, staged under the backup directory)")
 )
 
@@ -72,7 +73,7 @@ func main() {
 
 	cli := dockerClient{rawCli}
 
-	backendImpl, err := newBackend(*backend, cli, *backupDir, *resticBin, *resticHost, *resticMode)
+	backendImpl, err := newBackend(ctx, *backend, cli, *backupDir, *resticBin, *resticHost, *resticMode)
 	if err != nil {
 		slog.Error("Failed to create backup backend", "error", err)
 		os.Exit(1)
@@ -106,17 +107,21 @@ func main() {
 
 // newBackend resolves the selected backend. Repository configuration is read
 // from the standard restic environment variables by the restic binary itself.
-func newBackend(name string, cli dockerAPI, backupDirName, resticBinName, host, resticModeName string) (BackupBackend, error) {
+func newBackend(ctx context.Context, name string, cli dockerAPI, backupDirName, resticBinName, host, resticModeName string) (BackupBackend, error) {
 	switch name {
 	case "local":
 		return &LocalTarBackend{cli: cli, backupDir: backupDirName}, nil
 	case "restic":
 		if host == "" {
-			hostname, err := os.Hostname()
-			if err != nil || hostname == "" {
+			// The container's own hostname is its ID, so ask the daemon.
+			name, err := cli.daemonName(ctx)
+			if err != nil {
 				return nil, fmt.Errorf("determining host identity: %w", err)
 			}
-			host = hostname
+			if name == "" {
+				return nil, errors.New("determining host identity: docker daemon reported no name")
+			}
+			host = name
 		}
 		mode := resticModeName
 		if mode == "" {

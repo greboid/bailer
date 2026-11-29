@@ -13,7 +13,7 @@ Docker volume backup tool. Backs up container volumes with filtering and pre/pos
 | `-daemon`     | `DAEMON`       | `0`        | Run continuously, backing up at the given interval    |
 | `-backend`    | `BACKEND`      | `local`    | Backup backend: `local` or `restic`                   |
 | `-restic-bin` | `RESTIC_BIN`   | `restic`   | Path to the restic binary                             |
-| `-restic-host`| `RESTIC_HOST`  | hostname   | Host identity stored in restic snapshots              |
+| `-restic-host`| `RESTIC_HOST`  | daemon name| Host identity stored in restic snapshots              |
 | `-restic-mode`| `RESTIC_MODE`  | `tar`      | Restic snapshot layout: `tar` (streamed archive) or `files` (individual files, staged under the backup directory) |
 
 ## Backup config
@@ -151,7 +151,7 @@ Restic cannot ingest a multi-file stream, so files mode always stages a full cop
 - In files mode the snapshot's top-level directory is the mount destination's base name (the same layout as inside
   the tar archives): exporting `/data` yields a snapshot containing `data/...`.
 
-The `--host` value identifies the Docker host (configurable via `RESTIC_HOST`, defaulting to the hostname). Mount
+The `--host` value identifies the Docker host (configurable via `RESTIC_HOST`, defaulting to the Docker daemon's hostname). Mount
 identity is stable: the tar filename (or files-mode staging directory) is derived from the container name,
 volume/mount identifier and mount destination — never from a timestamp — so the same mount maps to the same name
 across backups. Container and volume names are **not** globally unique across hosts; keep one repository per host or

@@ -106,7 +106,7 @@ func TestNewBackend(t *testing.T) {
 	mc := &mockClient{}
 
 	t.Run("local by default name", func(t *testing.T) {
-		backend, err := newBackend("local", mc, "/backups", "restic", "", "")
+		backend, err := newBackend(context.Background(), "local", mc, "/backups", "restic", "", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -116,7 +116,7 @@ func TestNewBackend(t *testing.T) {
 	})
 
 	t.Run("restic resolves hostname and executable", func(t *testing.T) {
-		backend, err := newBackend("restic", mc, "/backups", "restic", "docker-host-01", "")
+		backend, err := newBackend(context.Background(), "restic", mc, "/backups", "restic", "docker-host-01", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -139,7 +139,7 @@ func TestNewBackend(t *testing.T) {
 	})
 
 	t.Run("restic files mode stages under the backup dir", func(t *testing.T) {
-		backend, err := newBackend("restic", mc, "/backups", "restic", "host1", "files")
+		backend, err := newBackend(context.Background(), "restic", mc, "/backups", "restic", "host1", "files")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -158,8 +158,27 @@ func TestNewBackend(t *testing.T) {
 		}
 	})
 
+	t.Run("restic host defaults to docker daemon name", func(t *testing.T) {
+		backend, err := newBackend(context.Background(), "restic", &mockClient{name: "n2"}, "/backups", "restic", "", "files")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if host := backend.(*ResticBackend).host; host != "n2" {
+			t.Errorf("expected host n2, got %q", host)
+		}
+	})
+
+	t.Run("restic host lookup failure rejected", func(t *testing.T) {
+		if _, err := newBackend(context.Background(), "restic", &mockClient{nameErr: errors.New("boom")}, "/backups", "restic", "", "files"); err == nil {
+			t.Fatal("expected error when daemon name lookup fails")
+		}
+		if _, err := newBackend(context.Background(), "restic", &mockClient{}, "/backups", "restic", "", "files"); err == nil {
+			t.Fatal("expected error for empty daemon name")
+		}
+	})
+
 	t.Run("unknown backend rejected", func(t *testing.T) {
-		if _, err := newBackend("borg", mc, "/backups", "restic", "", ""); err == nil {
+		if _, err := newBackend(context.Background(), "borg", mc, "/backups", "restic", "", ""); err == nil {
 			t.Fatal("expected error for unknown backend")
 		}
 	})

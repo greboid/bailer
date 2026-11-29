@@ -38,6 +38,8 @@ type mockClient struct {
 	removeCalls   []string
 	logsCalls     []string
 	customReader  io.ReadCloser
+	name          string
+	nameErr       error
 }
 
 type copyCall struct {
@@ -79,6 +81,10 @@ func (m *mockClient) execCommand(_ context.Context, containerID, user, cmd strin
 		return err
 	}
 	return nil
+}
+
+func (m *mockClient) daemonName(context.Context) (string, error) {
+	return m.name, m.nameErr
 }
 
 func (m *mockClient) containerLogs(_ context.Context, containerID string, _ container.LogsOptions) (io.ReadCloser, error) {

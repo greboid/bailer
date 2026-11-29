@@ -27,10 +27,19 @@ type dockerAPI interface {
 	containerWait(ctx context.Context, containerID string, condition container.WaitCondition) (<-chan container.WaitResponse, <-chan error)
 	containerRemove(ctx context.Context, containerID string, options container.RemoveOptions) error
 	containerLogs(ctx context.Context, containerID string, options container.LogsOptions) (io.ReadCloser, error)
+	daemonName(ctx context.Context) (string, error)
 }
 
 type dockerClient struct {
 	*client.Client
+}
+
+func (c dockerClient) daemonName(ctx context.Context) (string, error) {
+	info, err := c.Info(ctx)
+	if err != nil {
+		return "", err
+	}
+	return info.Name, nil
 }
 
 func (c dockerClient) listContainers(ctx context.Context) ([]container.Summary, error) {
