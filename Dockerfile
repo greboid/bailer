@@ -34,7 +34,7 @@ RUN RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked
 
 FROM ghcr.io/greboid/dockerbase/root:1.20261105.0
 
-COPY --from=builder /app/main /usr/libexec/bailer.real
+COPY --from=builder /app/main /usr/libexec/secret-env/bailer
 COPY --from=secret-env /src/target/release/secret-env /bailer
 COPY secret-env.conf /etc/secret-env/bailer.conf
 COPY --from=builder /tmp/restic /usr/local/bin/restic
