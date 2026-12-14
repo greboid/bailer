@@ -62,15 +62,12 @@ func (c dockerClient) execCommand(ctx context.Context, containerID, user, cmd st
 		return fmt.Errorf("creating exec: %w", err)
 	}
 
+	// Attaching also starts the command.
 	hijacked, err := c.ContainerExecAttach(ctx, execCreate.ID, container.ExecAttachOptions{})
 	if err != nil {
-		return fmt.Errorf("attaching exec: %w", err)
-	}
-	defer hijacked.Close()
-
-	if err := c.ContainerExecStart(ctx, execCreate.ID, container.ExecStartOptions{}); err != nil {
 		return fmt.Errorf("starting exec: %w", err)
 	}
+	defer hijacked.Close()
 
 	// The exec stream is multiplexed (no TTY): demux stdout and stderr into
 	// one buffer so failures can carry the command's output.
