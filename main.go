@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/csmith/envflag/v2"
 	"github.com/csmith/slogflags"
@@ -30,15 +31,16 @@ const (
 )
 
 var (
-	backupDir  = flag.String("backup-dir", "/backups", "Directory to backups")
-	mode       = flag.String("mode", "exclude", "Filtering mode: exclude or include")
-	once       = flag.Bool("once", false, "Run a single backup and exit")
-	dryRun     = flag.Bool("dry-run", false, "Show what would be backed up without performing any actions")
-	daemon     = flag.Duration("daemon", 0, "Run as a daemon, performing backups intervals")
-	backend    = flag.String("backend", "local", "Backup backend: local or restic")
-	resticBin  = flag.String("restic-bin", "restic", "Path to the restic binary")
-	resticHost = flag.String("restic-host", "", "Host identity used for restic snapshots (defaults to the Docker daemon's hostname)")
-	resticMode = flag.String("restic-mode", "tar", "Restic snapshot layout: tar (streamed archive per volume) or files (individual files, staged under the backup directory)")
+	backupDir    = flag.String("backup-dir", "/backups", "Directory to backups")
+	mode         = flag.String("mode", "exclude", "Filtering mode: exclude or include")
+	once         = flag.Bool("once", false, "Run a single backup and exit")
+	dryRun       = flag.Bool("dry-run", false, "Show what would be backed up without performing any actions")
+	daemon       = flag.Duration("daemon", 0, "Run as a daemon, performing backups intervals")
+	backend      = flag.String("backend", "local", "Backup backend: local or restic")
+	resticBin    = flag.String("restic-bin", "restic", "Path to the restic binary")
+	resticHost   = flag.String("restic-host", "", "Host identity used for restic snapshots (defaults to the Docker daemon's hostname)")
+	resticMode   = flag.String("restic-mode", "tar", "Restic snapshot layout: tar (streamed archive per volume) or files (individual files, staged under the backup directory)")
+	heartbeatURL = flag.String("heartbeat-url", "", "URL to POST a Prometheus-format last success metric to after each successful backup pass")
 )
 
 func main() {
@@ -87,8 +89,20 @@ func main() {
 		return
 	}
 
+	heartbeatHost := ""
+	if *heartbeatURL != "" {
+		heartbeatHost, err = hostIdentity(ctx, cli, *resticHost)
+		if err != nil {
+			slog.Error("Failed to configure heartbeat", "error", err)
+			os.Exit(1)
+		}
+	}
+	onSuccess := func() {
+		sendHeartbeat(ctx, *heartbeatURL, heartbeatHost, time.Now())
+	}
+
 	if *daemon > 0 {
-		runDaemon(ctx, cli, backendImpl, *mode, *daemon)
+		runDaemon(ctx, cli, backendImpl, *mode, *daemon, onSuccess)
 		return
 	}
 
@@ -98,11 +112,28 @@ func main() {
 			os.Exit(1)
 		}
 		slog.Info("Backup completed")
+		onSuccess()
 		return
 	}
 
 	slog.Error("No action specified: use -once, -dry-run, or -daemon")
 	os.Exit(1)
+}
+
+// hostIdentity returns the configured host, defaulting to the Docker daemon's name.
+func hostIdentity(ctx context.Context, cli dockerAPI, configured string) (string, error) {
+	if configured != "" {
+		return configured, nil
+	}
+	// The container's own hostname is its ID, so ask the daemon.
+	name, err := cli.daemonName(ctx)
+	if err != nil {
+		return "", fmt.Errorf("determining host identity: %w", err)
+	}
+	if name == "" {
+		return "", errors.New("determining host identity: docker daemon reported no name")
+	}
+	return name, nil
 }
 
 // newBackend resolves the selected backend. Repository configuration is read
@@ -112,16 +143,9 @@ func newBackend(ctx context.Context, name string, cli dockerAPI, backupDirName, 
 	case "local":
 		return &LocalTarBackend{cli: cli, backupDir: backupDirName}, nil
 	case "restic":
-		if host == "" {
-			// The container's own hostname is its ID, so ask the daemon.
-			name, err := cli.daemonName(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("determining host identity: %w", err)
-			}
-			if name == "" {
-				return nil, errors.New("determining host identity: docker daemon reported no name")
-			}
-			host = name
+		host, err := hostIdentity(ctx, cli, host)
+		if err != nil {
+			return nil, err
 		}
 		mode := resticModeName
 		if mode == "" {

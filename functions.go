@@ -13,7 +13,7 @@ import (
 	"github.com/docker/docker/api/types/mount"
 )
 
-func runDaemon(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string, interval time.Duration) {
+func runDaemon(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string, interval time.Duration, onSuccess func()) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -25,6 +25,7 @@ func runDaemon(ctx context.Context, cli dockerAPI, backend BackupBackend, mode s
 			slog.Error("Scheduled backup failed", "error", err)
 		} else {
 			slog.Info("Scheduled backup completed")
+			onSuccess()
 		}
 
 		select {

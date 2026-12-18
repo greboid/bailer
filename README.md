@@ -15,6 +15,17 @@ Docker volume backup tool. Backs up container volumes with filtering and pre/pos
 | `-restic-bin` | `RESTIC_BIN`   | `restic`   | Path to the restic binary                             |
 | `-restic-host`| `RESTIC_HOST`  | daemon name| Host identity stored in restic snapshots              |
 | `-restic-mode`| `RESTIC_MODE`  | `tar`      | Restic snapshot layout: `tar` (streamed archive) or `files` (individual files, staged under the backup directory) |
+| `-heartbeat-url` | `HEARTBEAT_URL` | none | URL to POST a last success metric to after each fully successful pass |
+
+### Heartbeat
+
+With `HEARTBEAT_URL` set, each fully successful pass POSTs its completion time in Prometheus text format, e.g. to
+VictoriaMetrics' `/api/v1/import/prometheus`. A failed pass sends nothing, and a failed POST is logged without failing
+the run. The host is `RESTIC_HOST`, or the Docker daemon's name.
+
+```
+bailer_last_success_timestamp_seconds{host="n1"} 1797580800
+```
 
 ## Backup config
 
