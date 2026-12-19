@@ -23,7 +23,7 @@ RUN apk add --no-cache curl bzip2 \
     && bunzip2 /tmp/restic.bz2 \
     && chmod 0755 /tmp/restic
 
-FROM alpine:3.25 AS secret-env
+FROM alpine:3.25.1 AS secret-env
 
 ARG SECRET_ENV_TAG="v0.2.0"
 
