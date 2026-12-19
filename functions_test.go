@@ -261,7 +261,7 @@ func TestRun_BackupsStoppedContainer(t *testing.T) {
 	}
 }
 
-func TestRun_StoppedContainerSkipsExecCommands(t *testing.T) {
+func TestRun_StoppedContainerWithPreBackupCommandSkipped(t *testing.T) {
 	mc := &mockClient{
 		containers: []container.Summary{
 			{
@@ -270,6 +270,34 @@ func TestRun_StoppedContainerSkipsExecCommands(t *testing.T) {
 				Names: []string{"/stopped"},
 				Labels: map[string]string{
 					labelPreBackupCmd:  "dump",
+					labelPostBackupCmd: "cleanup",
+				},
+				Mounts: []container.MountPoint{
+					{Type: mount.TypeVolume, Name: "vol1", Destination: "/data", RW: true},
+				},
+			},
+		},
+	}
+	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(mc.execCalls) != 0 {
+		t.Errorf("expected no exec calls for stopped container, got %d", len(mc.execCalls))
+	}
+	if len(mc.copyCalls) != 0 {
+		t.Errorf("expected no backup without its pre-backup command, got %d", len(mc.copyCalls))
+	}
+}
+
+func TestRun_StoppedContainerSkipsPostBackupCommand(t *testing.T) {
+	mc := &mockClient{
+		containers: []container.Summary{
+			{
+				ID:    "stopped123456789",
+				State: "stopped",
+				Names: []string{"/stopped"},
+				Labels: map[string]string{
 					labelPostBackupCmd: "cleanup",
 				},
 				Mounts: []container.MountPoint{

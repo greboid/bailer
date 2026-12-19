@@ -55,6 +55,12 @@ func run(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string)
 			continue
 		}
 
+		// Without its dump, a snapshot would replace the last good one.
+		if c.State != "running" && needsExecDump(c.Labels) {
+			log.Warn("Pre-backup command needs a running container, skipping container", "state", c.State)
+			continue
+		}
+
 		log.Info("Processing container", "volumes", len(volumes), "running", c.State == "running")
 
 		if c.State == "running" {
@@ -131,6 +137,14 @@ func run(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string)
 	return errors.Join(errs...)
 }
 
+// needsExecDump reports whether the container's backup relies on a command run
+// inside it; a helper pre-backup command takes precedence over that.
+func needsExecDump(labels map[string]string) bool {
+	_, helper := labels[labelHelperPreCmd]
+	_, command := labels[labelPreBackupCmd]
+	return command && !helper
+}
+
 func dryRunMode(ctx context.Context, cli dockerAPI, mode string) error {
 	containers, err := cli.listContainers(ctx)
 	if err != nil {
@@ -158,6 +172,7 @@ func dryRunMode(ctx context.Context, cli dockerAPI, mode string) error {
 		}
 
 		filtered := filterVolumes(mode, c.Mounts, c.Labels)
+		skipped := c.State != "running" && needsExecDump(c.Labels)
 		filteredSet := make(map[string]bool, len(filtered))
 		for _, v := range filtered {
 			filteredSet[mountIdentifier(v)] = true
@@ -172,6 +187,9 @@ func dryRunMode(ctx context.Context, cli dockerAPI, mode string) error {
 			backupStr := "yes"
 			if !willBackup {
 				backupStr = "no (filtered)"
+			} else if skipped {
+				willBackup = false
+				backupStr = "no (not running)"
 			}
 			rows = append(rows, row{name, id, string(m.Type), m.Destination, backupStr, willBackup})
 		}

@@ -44,7 +44,11 @@ Bailer is configured per-container using Docker labels.
 
 Volumes are matched by their destination path inside the container (e.g. `/data`). The Docker socket is always excluded.
 
-Pre/post commands only run when the container is running. A failed pre-backup command (exec or helper) skips the container
+Stopped containers are backed up too, without running their pre/post commands. The exception is a stopped container
+with a `pre-backup-cmd` (and no `helper-pre-cmd`): it is skipped with a warning, as its dump cannot be made and a
+snapshot without it would supersede the last good one.
+
+A failed pre-backup command (exec or helper) skips the container
 for that pass and fails the run; a failed post-backup command is reported but does not affect the backup itself. A run
 with any failure — skipped container, failed volume backup, failed post-hook — exits non-zero in `-once` mode and logs a
 `Scheduled backup failed` entry in daemon mode. Failure errors include the command's captured output (exec output, or
