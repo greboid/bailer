@@ -20,10 +20,9 @@ jobs:
     steps:
       - uses: actions/toolkit/git-checkout@master
       - uses: actions/toolkit/go-setup@master
-      - uses: actions/toolkit/docker-login@master
-        with:
-          audience: u:1:52a7a0e8-e969-4e32-8f88-85e495b5cee5
+      - uses: actions/toolkit/go-test@master
   container:
+    needs: [test]
     enable-openid-connect: true
     uses: actions/toolkit/.forgejo/workflows/docker-multiarch.yml@master
     with:
