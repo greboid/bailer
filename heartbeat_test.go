@@ -39,17 +39,33 @@ func TestSendHeartbeat(t *testing.T) {
 			}))
 			defer server.Close()
 
-			sendHeartbeat(context.Background(), server.URL, "n1", time.Unix(1797580800, 0))
+			sendHeartbeat(context.Background(), server.URL, "n1", time.Unix(1797580800, 0), map[string]bool{}, true)
 
 			if len(bodies) != tt.requests {
 				t.Fatalf("got %d requests, want %d", len(bodies), tt.requests)
 			}
-			want := "bailer_last_success_timestamp_seconds{host=\"n1\"} 1797580800\n"
+			want := `bailer_last_success_timestamp_seconds{host="n1"} 1797580800 1797580800000
+bailer_backup_inventory_volumes{host="n1"} 0 1797580800000
+`
 			for _, body := range bodies {
 				if body != want {
 					t.Errorf("body = %q, want %q", body, want)
 				}
 			}
 		})
+	}
+}
+
+func TestHeartbeatReportsCoverageAfterFailedPass(t *testing.T) {
+	got := heartbeatMetrics("n1", time.Unix(1797580800, 123000000), map[string]bool{
+		"data": true,
+		"dump": false,
+	}, false)
+	want := `bailer_backup_inventory_volumes{host="n1"} 2 1797580800123
+bailer_volume_backup_timestamp_seconds{host="n1",volume="data"} 1797580800 1797580800123
+bailer_volume_backup_timestamp_seconds{host="n1",volume="dump"} 0 1797580800123
+`
+	if got != want {
+		t.Errorf("metrics = %q, want %q", got, want)
 	}
 }

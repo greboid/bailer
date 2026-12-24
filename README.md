@@ -15,17 +15,22 @@ Docker volume backup tool. Backs up container volumes with filtering and pre/pos
 | `-restic-bin` | `RESTIC_BIN`   | `restic`   | Path to the restic binary                             |
 | `-restic-host`| `RESTIC_HOST`  | daemon name| Host identity stored in restic snapshots              |
 | `-restic-mode`| `RESTIC_MODE`  | `tar`      | Restic snapshot layout: `tar` (streamed archive) or `files` (individual files, staged under the backup directory) |
-| `-heartbeat-url` | `HEARTBEAT_URL` | none | URL to POST a last success metric to after each fully successful pass |
+| `-heartbeat-url` | `HEARTBEAT_URL` | none | URL to POST backup coverage and last success metrics to |
 
 ### Heartbeat
 
-With `HEARTBEAT_URL` set, each fully successful pass POSTs its completion time in Prometheus text format, e.g. to
-VictoriaMetrics' `/api/v1/import/prometheus`. A failed pass sends nothing, and a failed POST is logged without failing
-the run. The host is `RESTIC_HOST`, or the Docker daemon's name.
+With `HEARTBEAT_URL` set, Bailer POSTs metrics in Prometheus text format, for example to VictoriaMetrics'
+`/api/v1/import/prometheus`. The `host` label uses `RESTIC_HOST` or the Docker daemon's name.
 
-```
-bailer_last_success_timestamp_seconds{host="n1"} 1797580800
-```
+- `bailer_last_success_timestamp_seconds` gives the completion time of a fully successful pass.
+- `bailer_backup_inventory_volumes` counts the Docker volumes selected for backup, including zero.
+- `bailer_volume_backup_timestamp_seconds` gives the pass completion time for each successfully backed-up volume,
+  or zero if it was skipped or failed. A shared volume is counted once per host.
+
+The inventory and its volume samples share a timestamp. Use the newest inventory to identify current volumes, and
+earlier samples to find their last successful backup. Bailer reports coverage for failed passes if it finished
+processing the inventory. An interrupted pass or a failure to list containers leaves the previous inventory in place.
+A failed POST is logged without changing the backup result.
 
 ## Backup config
 

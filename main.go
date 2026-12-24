@@ -40,7 +40,7 @@ var (
 	resticBin    = flag.String("restic-bin", "restic", "Path to the restic binary")
 	resticHost   = flag.String("restic-host", "", "Host identity used for restic snapshots (defaults to the Docker daemon's hostname)")
 	resticMode   = flag.String("restic-mode", "tar", "Restic snapshot layout: tar (streamed archive per volume) or files (individual files, staged under the backup directory)")
-	heartbeatURL = flag.String("heartbeat-url", "", "URL to POST a Prometheus-format last success metric to after each successful backup pass")
+	heartbeatURL = flag.String("heartbeat-url", "", "URL to POST Prometheus-format backup coverage and last success metrics to")
 )
 
 func main() {
@@ -97,22 +97,23 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	onSuccess := func() {
-		sendHeartbeat(ctx, *heartbeatURL, heartbeatHost, time.Now())
+	backup := func() error {
+		coverage, err := run(ctx, cli, backendImpl, *mode)
+		sendHeartbeat(ctx, *heartbeatURL, heartbeatHost, time.Now(), coverage, err == nil)
+		return err
 	}
 
 	if *daemon > 0 {
-		runDaemon(ctx, cli, backendImpl, *mode, *daemon, onSuccess)
+		runDaemon(ctx, *daemon, backup)
 		return
 	}
 
 	if *once {
-		if err := run(ctx, cli, backendImpl, *mode); err != nil {
+		if err := backup(); err != nil {
 			slog.Error("Backup failed", "error", err)
 			os.Exit(1)
 		}
 		slog.Info("Backup completed")
-		onSuccess()
 		return
 	}
 

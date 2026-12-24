@@ -13,7 +13,7 @@ import (
 	"github.com/docker/docker/api/types/mount"
 )
 
-func runDaemon(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string, interval time.Duration, onSuccess func()) {
+func runDaemon(ctx context.Context, interval time.Duration, backup func() error) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -21,11 +21,10 @@ func runDaemon(ctx context.Context, cli dockerAPI, backend BackupBackend, mode s
 
 	for {
 		slog.Info("Starting scheduled backup")
-		if err := run(ctx, cli, backend, mode); err != nil {
+		if err := backup(); err != nil {
 			slog.Error("Scheduled backup failed", "error", err)
 		} else {
 			slog.Info("Scheduled backup completed")
-			onSuccess()
 		}
 
 		select {
@@ -37,14 +36,15 @@ func runDaemon(ctx context.Context, cli dockerAPI, backend BackupBackend, mode s
 	}
 }
 
-func run(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string) error {
+func run(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string) (map[string]bool, error) {
 	var errs []error
 
 	containers, err := cli.listContainers(ctx)
 	if err != nil {
-		return fmt.Errorf("listing containers: %w", err)
+		return nil, fmt.Errorf("listing containers: %w", err)
 	}
 
+	coverage := make(map[string]bool)
 	for _, c := range containers {
 		name := containerName(c)
 		log := slog.With("container", name, "id", c.ID[:12])
@@ -53,6 +53,14 @@ func run(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string)
 		if len(volumes) == 0 {
 			log.Debug("No volumes to backup, skipping")
 			continue
+		}
+
+		for _, vol := range volumes {
+			if vol.Type == mount.TypeVolume {
+				if _, seen := coverage[vol.Name]; !seen {
+					coverage[vol.Name] = false
+				}
+			}
 		}
 
 		// Without its dump, a snapshot would replace the last good one.
@@ -101,10 +109,12 @@ func run(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string)
 			if err := backend.Backup(ctx, request); err != nil {
 				volLog.Error("Failed to backup volume", "error", err)
 				errs = append(errs, fmt.Errorf("%s: %s: %w", name, mountIdentifier(vol), err))
+			} else if vol.Type == mount.TypeVolume {
+				coverage[vol.Name] = true
 			}
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				errs = append(errs, fmt.Errorf("backup cancelled: %w", ctxErr))
-				return errors.Join(errs...)
+				return nil, errors.Join(errs...)
 			}
 		}
 
@@ -134,7 +144,10 @@ func run(ctx context.Context, cli dockerAPI, backend BackupBackend, mode string)
 		}
 	}
 
-	return errors.Join(errs...)
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Join(append(errs, err)...)
+	}
+	return coverage, errors.Join(errs...)
 }
 
 // needsExecDump reports whether the container's backup relies on a command run

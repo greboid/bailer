@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,7 +191,7 @@ func TestFilterVolumes(t *testing.T) {
 
 func TestRun_ListError(t *testing.T) {
 	mc := &mockClient{listErr: errors.New("docker unavailable")}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err == nil {
 		t.Fatal("expected error when listing containers fails")
 	}
@@ -201,7 +202,7 @@ func TestRun_ListError(t *testing.T) {
 
 func TestRun_NoContainers(t *testing.T) {
 	mc := &mockClient{containers: nil}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -226,7 +227,7 @@ func TestRun_VolumeFailure(t *testing.T) {
 		},
 		copyErrs: map[string]error{"/data": errors.New("copy failed")},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err == nil {
 		t.Fatal("expected error when a volume backup fails")
 	}
@@ -235,6 +236,41 @@ func TestRun_VolumeFailure(t *testing.T) {
 	}
 	if len(mc.copyCalls) != 2 {
 		t.Errorf("expected all volumes attempted despite failures, got %d copies", len(mc.copyCalls))
+	}
+}
+
+func TestRunReportsSelectedVolumeCoverage(t *testing.T) {
+	mc := &mockClient{
+		containers: []container.Summary{
+			{
+				ID: "app123456789",
+				Mounts: []container.MountPoint{
+					{Type: mount.TypeVolume, Name: "shared", Destination: "/shared"},
+					{Type: mount.TypeVolume, Name: "failed", Destination: "/failed"},
+					{Type: mount.TypeVolume, Name: "excluded", Destination: "/excluded"},
+					{Type: mount.TypeBind, Destination: "/bind"},
+				},
+				Labels: map[string]string{labelExclude: "/excluded"},
+			},
+			{
+				ID:    "stopped123456",
+				State: "exited",
+				Mounts: []container.MountPoint{
+					{Type: mount.TypeVolume, Name: "dump", Destination: "/dump"},
+					{Type: mount.TypeVolume, Name: "shared", Destination: "/shared"},
+				},
+				Labels: map[string]string{labelPreBackupCmd: "dump"},
+			},
+		},
+		copyErrs: map[string]error{"/failed": errors.New("copy failed")},
+	}
+	got, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	if err == nil || !strings.Contains(err.Error(), "copy failed") {
+		t.Fatalf("run error = %v, want copy failure", err)
+	}
+	want := map[string]bool{"shared": true, "failed": false, "dump": false}
+	if !maps.Equal(got, want) {
+		t.Errorf("coverage = %v, want %v", got, want)
 	}
 }
 
@@ -252,7 +288,7 @@ func TestRun_BackupsStoppedContainer(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -278,7 +314,7 @@ func TestRun_StoppedContainerWithPreBackupCommandSkipped(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -306,7 +342,7 @@ func TestRun_StoppedContainerSkipsPostBackupCommand(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -333,7 +369,7 @@ func TestRun_BackupsRunningContainer(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -365,7 +401,7 @@ func TestRun_IncludeModeFiltersContainers(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "include")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "include")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -390,7 +426,7 @@ func TestRun_PreBackupCommand(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -419,7 +455,7 @@ func TestRun_PreBackupCommandExecUser(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -445,7 +481,7 @@ func TestRun_PreBackupFailsSkipsContainer(t *testing.T) {
 		},
 		execErrs: map[string]error{"fail_cmd": errors.New("command failed")},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err == nil {
 		t.Fatal("expected error when pre-backup fails")
 	}
@@ -473,7 +509,7 @@ func TestRun_PostBackupCommand(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -502,7 +538,7 @@ func TestRun_PostBackupFailureDoesNotBlock(t *testing.T) {
 		},
 		execErrs: map[string]error{"fail_cleanup": errors.New("cleanup failed")},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err == nil {
 		t.Fatal("expected error when post-backup fails")
 	}
@@ -531,7 +567,7 @@ func TestRun_BothPreAndPostBackup(t *testing.T) {
 			},
 		},
 	}
-	err := run(context.Background(), mc, localBackend(mc, t), "exclude")
+	_, err := run(context.Background(), mc, localBackend(mc, t), "exclude")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -668,7 +704,7 @@ func TestRun_CancellationStopsProcessing(t *testing.T) {
 	}
 
 	cancel()
-	err := run(ctx, mc, localBackend(mc, t), "exclude")
+	_, err := run(ctx, mc, localBackend(mc, t), "exclude")
 	if err == nil {
 		t.Fatal("expected error when the context is cancelled")
 	}
