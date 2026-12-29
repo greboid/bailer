@@ -28,7 +28,7 @@ RUN apk add --no-cache curl bzip2 \
     && bunzip2 /tmp/restic.bz2 \
     && chmod 0755 /tmp/restic
 
-FROM --platform=${BUILDPLATFORM:-linux/amd64} rust:1.100.1-alpine3.25 AS secret-env
+FROM --platform=${BUILDPLATFORM:-linux/amd64} rust:1.101-alpine3.25 AS secret-env
 
 ARG TARGETARCH
 ARG SECRET_ENV_TAG="v0.2.0"
