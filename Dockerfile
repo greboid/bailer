@@ -46,7 +46,7 @@ RUN case "${TARGETARCH:-amd64}" in \
     && RUSTFLAGS='-C target-feature=+crt-static -C linker=rust-lld' cargo build --release --locked --target "$target" \
     && cp "target/$target/release/secret-env" /secret-env
 
-FROM ghcr.io/greboid/dockerbase/root:1.20261204.0
+FROM ghcr.io/greboid/dockerbase/root:1.20261230.0
 
 COPY --from=builder /app/main /usr/libexec/secret-env/bailer
 COPY --from=secret-env /secret-env /bailer
